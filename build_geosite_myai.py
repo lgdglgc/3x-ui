@@ -11,14 +11,32 @@ TYPE_REGEX = 1      # Regular expression
 TYPE_ROOTDOMAIN = 2 # Root domain (matches domain and all its subdomains)
 TYPE_FULL = 3       # Exact full domain match
 
+# 家宽流量充裕时开启：纳入 Google 顶级根域名，使 Gemini / Antigravity / Google SSO 统一走同一出口避免跨 IP 风控
+# 若需极致省流量（排除 Drive / Photos / GCS 等非 AI 大流量），改为 False 即可自动退回仅精细 AI + SSO 子域
+INCLUDE_GOOGLE_ROOT_DOMAINS = True
+
+GOOGLE_ROOT_DOMAINS: List[str] = [
+    # 注意: YouTube 核心视频流域名 (youtube.com, googlevideo.com, ytimg.com) 均为独立根域名，完全不受此影响
+    "google.com",
+    "googleapis.com",
+    "gstatic.com",
+    "googleusercontent.com",
+]
+
 # 明确排除的域名集合（国产国内服务走直连、大模型权重下载站防跑光家宽流量）
 EXCLUDE_DOMAINS: Set[str] = {
     # 国产 AI 平台（国内直连速度最快，避免海外家宽导致延迟暴增或风控）
-    "kimi.ai", "moonshot.cn", "moonshot.ai", "deepseek.com", "deepseek.cn",
-    "zhipuai.cn", "baichuan-ai.com", "stepfun.com", "minimax.io", "minimaxi.com",
-    "doubao.com", "yiyan.baidu.com", "qwen.ai", "tongyi.aliyun.com",
+    "kimi.ai", "kimi.com", "moonshot.cn", "moonshot.ai",
+    "deepseek.com", "deepseek.cn",
+    "zhipuai.cn", "bigmodel.cn", "z.ai",
+    "baichuan-ai.com", "stepfun.com", "stepfun.ai",
+    "minimax.io", "minimaxi.com",
+    "doubao.com", "coze.cn", "trae.cn",
+    "yiyan.baidu.com", "yuanbao.tencent.com",
+    "qwen.ai", "qianwen.com", "tongyi.aliyun.com", "dashscope.aliyuncs.com",
+    "siliconflow.cn",
     # 动辄数 GB ~ 几十 GB 的模型/权重文件站（避免跑爆家宽昂贵流量）
-    "civitai.com",
+    "civitai.com", "modelscope.cn",
 }
 
 # Curated offline baseline domain rules per category
@@ -116,12 +134,7 @@ BASELINE_DATA: Dict[str, List[str]] = {
         "experiments.withgoogle.com",
         "assistant.google.com",
         "waa-pa.clients6.google.com",
-        # Google 根域名与全系核心鉴权 (让 Gemini、Google SSO 登录会话与静态资产全部统一走同一出口，避免跨 IP 拦截)
-        # 注意: YouTube 核心视频流域名 (youtube.com, googlevideo.com, ytimg.com) 均为独立根域名，完全不受此影响
-        "google.com",
-        "googleapis.com",
-        "gstatic.com",
-        "googleusercontent.com",
+        # Google 核心鉴权与静态资产子域（INCLUDE_GOOGLE_ROOT_DOMAINS = False 时独立生效）
         "accounts.google.com",
         "myaccount.google.com",
         "apis.google.com",
@@ -216,6 +229,23 @@ BASELINE_DATA: Dict[str, List[str]] = {
         "marscode.com",
         "coderabbit.ai",
         "qoder.com",
+        # Vibe Coding / 全栈 AI 应用生成 & 新一代 Coding Agents
+        "lovable.dev",
+        "lovable.app",
+        "bolt.new",
+        "v0.dev",
+        "v0.app",
+        "kiro.dev",
+        "ampcode.com",
+        "factory.ai",
+        "cline.bot",
+        "kilo.ai",
+        "kilocode.ai",
+        "opencode.ai",
+        "roocode.com",
+        "warp.dev",
+        "replit.com",
+        "replit.app",
     ],
     "ai-desktop-apps": [
         "notion.so",
@@ -251,6 +281,19 @@ BASELINE_DATA: Dict[str, List[str]] = {
         "h2o.ai",
         "mozilla.ai",
         "gateway.ai.cloudflare.com",
+        # 海外高速推理云 & Agent 搜索/抓取 API
+        "sambanova.ai",
+        "nebius.com",
+        "nebius.ai",
+        "hyperbolic.xyz",
+        "novita.ai",
+        "build.nvidia.com",
+        "integrate.api.nvidia.com",
+        "ai21.com",
+        "tavily.com",
+        "exa.ai",
+        "firecrawl.dev",
+        "jina.ai",
     ],
     "ai-multimedia": [
         "elevenlabs.io",
@@ -262,6 +305,19 @@ BASELINE_DATA: Dict[str, List[str]] = {
         "comfy.org",
         "comfyci.org",
         "comfyregistry.org",
+        # 图像 / 视频 / 音频 / 3D 生成主流平台
+        "bfl.ai",
+        "blackforestlabs.ai",
+        "ideogram.ai",
+        "recraft.ai",
+        "leonardo.ai",
+        "krea.ai",
+        "higgsfield.ai",
+        "meshy.ai",
+        "fish.audio",
+        "cartesia.ai",
+        "klingai.com",
+        "hailuoai.video",
     ],
     "other-ai": [
         "midjourney.com",
@@ -302,8 +358,49 @@ BASELINE_DATA: Dict[str, List[str]] = {
         "tapnow.ai",
         "youmind.ai",
         "youmind.com",
+        # AI 搜索 / Super Agent / 对话与生产力
+        "genspark.ai",
+        "lmarena.ai",
+        "character.ai",
+        "c.ai",
+        "felo.ai",
+        "you.com",
+        "kagi.com",
+        "gamma.app",
     ]
 }
+
+def is_excluded_domain(domain: str) -> bool:
+    d = domain.lower().strip('.')
+    parts = d.split('.')
+    for i in range(len(parts)):
+        candidate = '.'.join(parts[i:])
+        if candidate in EXCLUDE_DOMAINS:
+            return True
+    return False
+
+def prune_rules(rules: Dict[Tuple[int, str], None]) -> Dict[Tuple[int, str], None]:
+    """自动剪枝去重：移除已被 RootDomain 父域覆盖的子域和冗余 full: 条目。"""
+    root_domains = {v for (t, v) in rules.keys() if t == TYPE_ROOTDOMAIN}
+    pruned: Dict[Tuple[int, str], None] = {}
+
+    def has_parent_root(domain: str, include_self: bool) -> bool:
+        parts = domain.split('.')
+        start = 0 if include_self else 1
+        for i in range(start, len(parts)):
+            if '.'.join(parts[i:]) in root_domains:
+                return True
+        return False
+
+    for (t, v) in rules.keys():
+        if t == TYPE_ROOTDOMAIN:
+            if has_parent_root(v, include_self=False):
+                continue
+        elif t == TYPE_FULL:
+            if has_parent_root(v, include_self=True):
+                continue
+        pruned[(t, v)] = None
+    return pruned
 
 def parse_rule_line(line: str) -> Tuple[int, str]:
     line = line.strip()
@@ -319,13 +416,14 @@ def parse_rule_line(line: str) -> Tuple[int, str]:
     if not clean_domain:
         return None, None
 
-    # 检查是否命中明确排除的国内服务或大模型下载站
+    # 检查是否命中明确排除的国内服务或大模型下载站（含子域名匹配）
+    is_regex = clean_domain.startswith('regexp:')
     check_domain = clean_domain
     for prefix in ('full:', 'regexp:', 'keyword:', 'domain:'):
         if check_domain.startswith(prefix):
             check_domain = check_domain[len(prefix):]
             break
-    if check_domain.lower() in EXCLUDE_DOMAINS:
+    if not is_regex and is_excluded_domain(check_domain):
         return None, None
 
     if clean_domain.startswith('full:'):
@@ -388,9 +486,12 @@ def main():
             online_key = 'google-deepmind'
         
         lines = list(default_lines)
+        if cat == 'google-gemini' and INCLUDE_GOOGLE_ROOT_DOMAINS:
+            lines.extend(GOOGLE_ROOT_DOMAINS)
         if online_key in fetched_data:
             lines.extend(fetched_data[online_key])
         add_rules(cat, lines)
+        cat_rules[cat] = prune_rules(cat_rules[cat])
 
     # 核心聚合规则库 (ai / myai): 专注对话交互、编程助手与轻量 API，排除 GB 级大模型下载站 (如 huggingface)
     HEAVY_TRAFFIC_CATEGORIES = {'huggingface'}
@@ -399,8 +500,10 @@ def main():
     for cat, rdict in cat_rules.items():
         if cat not in HEAVY_TRAFFIC_CATEGORIES:
             all_rules.update(rdict)
+    raw_count = len(all_rules)
+    all_rules = prune_rules(all_rules)
     
-    print(f"Total unique rules across core AI categories (excluding heavy traffic): {len(all_rules)}")
+    print(f"Total unique rules across core AI categories (excluding heavy traffic): {len(all_rules)} (pruned {raw_count - len(all_rules)} redundant rules)")
 
     proto_str = """syntax = "proto3";
 package router;
@@ -507,7 +610,8 @@ message GeoSiteList {
 
         with open(out_txt_path, 'w', encoding='utf-8') as tf:
             tf.write(f"# geosite_myai.dat Domain List ({len(all_rules)} total rules)\n")
-            tf.write("# Generated for AI Home Broadband Routing / 家宽分流\n\n")
+            tf.write("# Generated for AI Home Broadband Routing / 家宽分流\n")
+            tf.write(f"# INCLUDE_GOOGLE_ROOT_DOMAINS={INCLUDE_GOOGLE_ROOT_DOMAINS} (auto-pruned redundant subdomains & full: duplicates)\n\n")
             for (dtype, dval) in sorted(all_rules.keys(), key=lambda x: (x[0], x[1])):
                 prefix = ""
                 if dtype == TYPE_FULL:
